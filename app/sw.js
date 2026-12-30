@@ -1,0 +1,7 @@
+// NpBeat autonome : tout est gardé sur l'appareil, l'application s'ouvre sans réseau. 61e21afdeb29 et la liste sont écrites par construire.py.
+// Seuls les fichiers de l'application sont mis en cache, tous ensemble ou pas du tout : jamais une donnée de l'utilisateur ni une réponse venue d'ailleurs.
+const V = 'npbeat-61e21afdeb29', F = ['./', 'index.html', 'accordeur.js', 'app.js', 'attente.js', 'basse.js', 'coffre.js', 'donnees.js', 'dossiers.js', 'dsp.js', 'fiche.js', 'harmonie.js', 'licences.txt', 'listes.js', 'metronome.js', 'montserrat.woff2', 'preparation.js', 'saisie.js', 'stockage.js', 'style.css', 'pwa.js', 'manifest.webmanifest', 'icon192.png', 'icon-masque.png', 'icon128.png', 'icon512.png'], CONNU = new Set(F.map(f => new URL(f, registration.scope).href));
+addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(F.map(f => new Request(f, { cache: 'reload' })))).then(() => skipWaiting())));
+addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('npbeat-') && x !== V).map(x => caches.delete(x)))).then(() => clients.claim())));
+addEventListener('fetch', e => { const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || !CONNU.has(u.origin + u.pathname)) return; e.respondWith(caches.open(V).then(c => c.match(e.request, { ignoreSearch: true })).then(r => r || fetch(e.request))); });
+importScripts('partage.js?2082b97d172e');
