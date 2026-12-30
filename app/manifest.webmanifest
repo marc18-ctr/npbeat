@@ -1,0 +1,74 @@
+{
+ "name": "NpBeat",
+ "short_name": "NpBeat",
+ "description": "La grille d'un chant en degrés, la basse et le programme de la répétition.",
+ "lang": "fr",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#fbf9fa",
+ "theme_color": "#fbf9fa",
+ "icons": [
+  {
+   "src": "icon192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-masque.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "id": "./",
+ "categories": [
+  "music"
+ ],
+ "shortcuts": [
+  {
+   "name": "Mes programmes",
+   "url": "./?ouvrir=programmes"
+  },
+  {
+   "name": "Accordeur",
+   "url": "./?ouvrir=accordeur"
+  },
+  {
+   "name": "Métronome",
+   "url": "./?ouvrir=metronome"
+  }
+ ],
+ "share_target": {
+  "action": "partage",
+  "method": "POST",
+  "enctype": "multipart/form-data",
+  "params": {
+   "title": "title",
+   "text": "text",
+   "url": "url",
+   "files": [
+    {
+     "name": "sons",
+     "accept": [
+      "audio/*",
+      "video/mp4",
+      ".mp3",
+      ".m4a",
+      ".wav",
+      ".ogg",
+      ".opus",
+      ".flac",
+      ".json",
+      "application/json"
+     ]
+    }
+   ]
+  }
+ }
+}
