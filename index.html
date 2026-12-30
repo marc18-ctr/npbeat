@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NpBeat Vidéo</title><meta name="description" content="La vidéo YouTube et sa grille en degrés, ensemble."><meta name="theme-color" content="#121214"><meta name="robots" content="noindex">
+<link rel="manifest" href="site.webmanifest"><link rel="icon" href="icon128.png"><link rel="apple-touch-icon" href="icon512.png">
+<style>
+*{box-sizing:border-box;margin:0}body{background:#121214;color:#fff;font:16px/1.45 Montserrat,system-ui,sans-serif;height:100dvh;overflow:hidden}
+button,input{font:inherit;color:inherit}button{cursor:pointer;min-height:44px}[hidden]{display:none!important}:focus-visible{outline:3px solid #ff4a52;outline-offset:2px}
+.logo{font-weight:900;font-size:26px;letter-spacing:-.03em}.logo b{color:#ff4a52}
+#home{height:100%;overflow:auto;padding:28px 20px;max-width:640px;margin:auto}#home h1{font-size:30px;line-height:1.1;margin:22px 0 14px}
+#f{display:flex;gap:8px}#f input{flex:1;min-width:0;min-height:50px;background:#fff;color:#121214;border:0;border-radius:8px;padding:0 14px}#f button,.go{background:#e3262f;border:0;border-radius:8px;font-weight:700;padding:0 18px}
+#msg{min-height:26px;margin:10px 0;color:#ff9da2;font-weight:600}#list button{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid #3a3a40;padding:14px 0;font-weight:700}#list small{display:block;font-weight:500;color:#c9c9ce}
+h2{font-size:18px;margin:22px 0 8px}.note{color:#c9c9ce;font-size:15px}
+#play{height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr)}#bar{display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 14px}#bar .logo{font-size:19px}#v{position:relative;width:100%;aspect-ratio:16/9;max-height:42dvh;min-height:200px;background:#000}#v iframe,#yt{position:absolute;inset:0;width:100%;height:100%;border:0}
+#p{width:100%;height:100%;border:0;display:block}#back{background:none;border:0;padding:0 10px;font-weight:700;font-size:15px}
+@media(orientation:landscape) and (max-height:600px){#play{grid-template-rows:auto minmax(0,1fr);grid-template-columns:46% minmax(0,1fr)}#v{height:100%;max-height:none;aspect-ratio:auto}#p{grid-column:2;grid-row:1/3}}
+</style></head><body>
+<main id="home"><div class="logo">Np<b>B</b>eat Vidéo</div><h1>La vidéo et sa grille, ensemble</h1>
+<form id="f"><input id="u" inputmode="url" placeholder="Colle un lien YouTube" aria-label="Lien YouTube ou lien de grille"><button>Ouvrir</button></form><p id="msg" role="status"></p>
+<div id="list"></div><p class="note" style="margin-top:18px">Les grilles restent sur cet appareil. La vidéo est lue par YouTube.</p></main>
+<div id="play" hidden><div id="bar"><div class="logo">Np<b>B</b>eat</div><button id="back">Autre titre</button></div><div id="v"><div id="yt"></div></div><iframe id="p" title="Grille NpBeat" allow="clipboard-write"></iframe></div>
+<script src="hote.js"></script></body></html>
