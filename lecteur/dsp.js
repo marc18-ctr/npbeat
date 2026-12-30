@@ -23,14 +23,14 @@ function GrilleDSP() {
   const hann = n => Float32Array.from({ length: n }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / n));
 
   // Force des attaques, image par image (toutes bandes, et graves à part)
-  function onsets(x, sr, prog) {
-    const N = 1024, H = 256, fft = makeFFT(N), w = hann(N), n = Math.max(1, Math.floor(x.length / H));
+  function onsets(x, sr, prog, v = 1) { // v : vitesse de l'écoute (2 = son joué deux fois plus vite, même hauteur)
+    const N = 1024, H = 256 / v, fft = makeFFT(N), w = hann(N), n = Math.max(1, Math.floor(x.length / H));
     const nb = 28, edge = Array.from({ length: nb + 1 }, (_, i) => Math.max(1, Math.round(40 * Math.pow(9000 / 40, i / nb) / sr * N)));
     for (let i = 1; i <= nb; i++) edge[i] = Math.max(edge[i], edge[i - 1] + 1);
     const env = new Float32Array(n), low = new Float32Array(n), re = new Float32Array(N), im = new Float32Array(N);
     let prev = new Float32Array(nb), cur = new Float32Array(nb);
     for (let f = 0; f < n; f++) {
-      const s = f * H - N / 2;
+      const s = Math.round(f * H) - N / 2;
       for (let i = 0; i < N; i++) { re[i] = (x[s + i] || 0) * w[i]; im[i] = 0; }
       fft(re, im);
       let sum = 0;
@@ -49,7 +49,7 @@ function GrilleDSP() {
       for (let i = 0; i < n; i++) { const l = Math.max(0, i - R), h = Math.min(n, i + R); out[i] = Math.max(0, a[i] - (pre[h] - pre[l]) / (h - l)); acc += out[i]; sq += out[i] * out[i]; }
       const sd = Math.sqrt(sq / n) || 1; for (let i = 0; i < n; i++) out[i] /= sd; return out;
     };
-    return { env: clean(env), low: clean(low), fps: sr / H };
+    return { env: clean(env), low: clean(low), fps: sr / H / v };
   }
 
   function tempo(env, fps) {
@@ -95,12 +95,12 @@ function GrilleDSP() {
 
   // Spectre par demi-ton de chaque demi-temps, puis séparation notes / harmoniques (moindres carrés positifs)
   const LO = 28, HI = 100, HARM = [[0, 1], [12, .62], [19, .45], [24, .33], [28, .25], [31, .18], [34, .13], [36, .1]];
-  function chromas(x, sr, times, end, prog) {
-    const H = 1024, peaks = (N, k0, k1, every) => {
+  function chromas(x, sr, times, end, prog, v = 1) {
+    const H = 1024 / v, sv = sr / v, peaks = (N, k0, k1, every) => {
       const fft = makeFFT(N), w = hann(N), n = Math.ceil(x.length / H), re = new Float32Array(N), im = new Float32Array(N), mag = new Float32Array(N / 2), out = new Array(n);
       for (let f = 0; f < n; f++) {
         if (f % every) { out[f] = out[f - 1]; continue; }
-        const s = f * H - N / 2;
+        const s = Math.round(f * H) - N / 2;
         for (let i = 0; i < N; i++) { re[i] = (x[s + i] || 0) * w[i]; im[i] = 0; }
         fft(re, im);
         for (let k = k0 - 1; k <= k1; k++) mag[k] = Math.sqrt(re[k] * re[k] + im[k] * im[k]) * 2 / N;
@@ -117,7 +117,7 @@ function GrilleDSP() {
     let sx = 0, sy = 0; for (const f of high) for (let i = 0; i < f.length; i += 2) { const d = (f[i] - Math.round(f[i])) * 2 * Math.PI, v = Math.sqrt(f[i + 1]); sx += v * Math.cos(d); sy += v * Math.sin(d); }
     const tune = Math.atan2(sy, sx) / (2 * Math.PI), P = HI - LO + 1, res = [];
     for (let i = 0; i < times.length; i++) {
-      const t = times[i], e = times[i + 1] ?? Math.min(end, t + (t - (times[i - 1] || 0))), a = Math.max(0, Math.round((t + .035) * sr / H)), z = Math.max(a + 1, Math.round((e + .01) * sr / H)), y = new Float32Array(P); let cnt = 0;
+      const t = times[i], e = times[i + 1] ?? Math.min(end, t + (t - (times[i - 1] || 0))), a = Math.max(0, Math.round((t + .035) * sv / H)), z = Math.max(a + 1, Math.round((e + .01) * sv / H)), y = new Float32Array(P); let cnt = 0;
       for (let f = a; f < z && f < high.length; f++) { cnt++; for (const [set, lo, hi] of [[low[f], LO - 1, cut + .5], [high[f], cut + .5, HI + 1]]) for (let q = 0; q < set.length; q += 2) { const m = set[q] - tune; if (m < lo || m >= hi) continue; const r = Math.round(m); if (r >= LO && r <= HI) y[r - LO] += set[q + 1] * Math.max(0, 1 - 1.2 * Math.abs(m - r)); } }
       let en = 0; for (let k = 0; k < P; k++) { y[k] /= cnt || 1; en += y[k] * y[k]; }
       en = Math.sqrt(en);
@@ -227,15 +227,16 @@ function GrilleDSP() {
     return three.v > four.v * 1.12 ? { meter: 3, phase: three.p } : { meter: 4, phase: four.p };
   }
 
-  function analyze(x, sr, prog = () => {}) {
+  function analyze(x, sr, v = 1, prog = () => {}) { // v : vitesse à laquelle le son a été écouté
+    if (typeof v === 'function') { prog = v; v = 1; }
     let pk = 0; for (let i = 0; i < x.length; i += 7) pk = Math.max(pk, Math.abs(x[i]));
     if (!(pk > 1e-4)) throw new Error('silence');
     if (pk < .5 || pk > 1) { const y = new Float32Array(x.length); for (let i = 0; i < y.length; i++) y[i] = x[i] * .9 / pk; x = y; }
-    const dur = x.length / sr, o = onsets(x, sr, prog), bpm = tempo(o.env, o.fps); let beats = track(o.env, o.fps, bpm);
+    const dur = x.length / sr * v, o = onsets(x, sr, prog, v), bpm = tempo(o.env, o.fps); let beats = track(o.env, o.fps, bpm);
     if (beats.length < 4) throw new Error('court');
     beats = halve(beats, o);
     const times = beats.flatMap((b, i) => [b, (b + (beats[i + 1] ?? 2 * b - beats[i - 1])) / 2]);
-    const raw = chromas(x, sr, times, dur, prog); prog(.9);
+    const raw = chromas(x, sr, times, dur, prog, v); prog(.9);
     let { meter, phase } = downbeat(raw, beats, o.low, o.fps), ch = repeat(raw, meter, phase);
     let key = findKey(ch), slots = decode(ch, key, meter, phase);
     key = findKey(ch, slots, meter, phase); slots = decode(ch, key, meter, phase); 
