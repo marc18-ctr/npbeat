@@ -84,6 +84,15 @@ function GrilleDSP() {
     return out.map((v, i) => { const l = Math.max(0, i - 2), h = Math.min(out.length - 1, i + 2), k = Math.min(i - l, h - i); let s = 0; for (let j = i - k; j <= i + k; j++) s += out[j]; return s / (2 * k + 1); });
   }
 
+  // Chant lent compté deux fois trop vite : un temps sur deux n'a ni grave ni attaque nette
+  function halve(beats, o) {
+    const n = beats.length; if (n < 16 || 60 * (n - 1) / (beats[n - 1] - beats[0]) < 98) return beats;
+    const e = [0, 0], l = [0, 0]; beats.forEach((t, i) => { const f = Math.round(t * o.fps); let a = 0, b = 0; for (let k = f - 3; k <= f + 3; k++) { a = Math.max(a, o.env[k] || 0); b = Math.max(b, o.low[k] || 0); } e[i % 2] += a; l[i % 2] += b; });
+    const pe = Math.min(...e) / (Math.max(...e) || 1), pl = Math.min(...l) / (Math.max(...l) || 1), keep = e[0] >= e[1] ? 0 : 1;
+    return pl < HL && pe < .8 || pe < HE ? beats.filter((_, i) => i % 2 === keep) : beats;
+  }
+  const HL = .4, HE = .58;
+
   // Spectre par demi-ton de chaque demi-temps, puis séparation notes / harmoniques (moindres carrés positifs)
   const LO = 28, HI = 100, HARM = [[0, 1], [12, .62], [19, .45], [24, .33], [28, .25], [31, .18], [34, .13], [36, .1]];
   function chromas(x, sr, times, end, prog) {
@@ -125,6 +134,22 @@ function GrilleDSP() {
     return res.map(c => ({ hi: nrm(c.hi.map(Math.sqrt)), lo: nrm(c.lo), en: c.en }));
   }
 
+  // Un refrain revient : moyenne les passages qui se ressemblent sur deux mesures, à la même place dans la mesure
+  function repeat(ch, meter, phase) {
+    const M = 2 * meter, n = ch.length, bars = [], W = 2; for (let k = (2 * phase) % M; k + M <= n; k += M) bars.push(k); if (bars.length < 6) return ch;
+    const sim = (a, b) => { let s = 0; for (let k = 0; k < M; k++) for (let p = 0; p < 12; p++) s += ch[a + k].hi[p] * ch[b + k].hi[p] * .7 + ch[a + k].lo[p] * ch[b + k].lo[p] * .3; return s / M; };
+    const B = bars.length, S = Array.from({ length: B }, () => new Float32Array(B)); for (let i = 0; i < B; i++) for (let j = i; j < B; j++) S[i][j] = S[j][i] = sim(bars[i], bars[j]);
+    const out = ch.slice();
+    for (let i = 0; i < B; i++) {
+      const c = []; for (let j = 0; j < B; j++) { if (j === i) continue; let s = S[i][j], w = 1; for (let d = -1; d < W; d++) if (d && i + d >= 0 && j + d >= 0 && i + d < B && j + d < B) { s += .5 * S[i + d][j + d]; w += .5; } c.push([s / w, S[i][j], j]); }
+      c.sort((a, b) => b[0] - a[0]); const near = c.filter(q => q[0] > RS && q[1] > RS).slice(0, 5); if (!near.length) continue;
+      for (let k = 0; k < M; k++) { const hi = ch[bars[i] + k].hi.slice(), lo = ch[bars[i] + k].lo.slice(); for (const [s, , j] of near) { const g = RG * (s - RS) / (1 - RS); const q = ch[bars[j] + k]; for (let p = 0; p < 12; p++) { hi[p] += g * q.hi[p]; lo[p] += g * q.lo[p]; } }
+        const nm = v => { let s = 0; for (const x of v) s += x * x; s = Math.sqrt(s) || 1; return v.map(x => x / s); }; out[bars[i] + k] = { hi: nm(hi), lo: nm(lo), en: ch[bars[i] + k].en }; }
+    }
+    return out;
+  }
+  const RS = .65, RG = 1;
+
   const MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], MIN = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
   function corr(a, b, r) { let ma = 0, mb = 0; for (let i = 0; i < 12; i++) { ma += a[i] / 12; mb += b[i] / 12; } let s = 0, u = 0, v = 0; for (let i = 0; i < 12; i++) { const p = a[(i + r) % 12] - ma, q = b[i] - mb; s += p * q; u += p * p; v += q * q; } return s / Math.sqrt(u * v || 1); }
   // Tonalité : profil des notes, puis rôle des accords (tonique, cadence, dominante 7)
@@ -149,13 +174,14 @@ function GrilleDSP() {
     return key;
   }
 
+  const IV = .9, DW = .8; // poids de la tierce à la basse, et des accords longs pour le premier temps
   function decode(ch, key, meter, phase) { // une case par demi-temps
     const M = 2 * meter, scale = (key.m ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11]).map(i => (i + key.r) % 12), st = [];
     for (let r = 0; r < 12; r++) for (const [q, p] of DETECT) {
       const t = new Float32Array(12); QUAL[q].forEach((k, i) => t[(r + k) % 12] = [1, 1, .9, .75][i]);
       let s = 0; for (const v of t) s += v * v; s = Math.sqrt(s);
       const out = QUAL[q].filter(k => !scale.includes((r + k) % 12) && !(key.m && (r + k) % 12 === (key.r + 11) % 12)).length;
-      st.push({ r, q, t: t.map(v => v / s), bias: -p - .03 * out });
+      st.push({ r, q, maj: q === '' || q === '7', t: t.map(v => v / s), bias: -p - .03 * out });
     }
     const n = ch.length, S = st.length, med = ch.map(c => c.en).sort((a, b) => a - b)[n >> 1] || 1, quiet = ch.map(c => c.en < .05 * med);
     let score = new Float64Array(S); const back = [];
@@ -165,7 +191,7 @@ function GrilleDSP() {
       const nx = new Float64Array(S), bk = new Uint8Array(S), bw = pos % 4 === 0 ? .3 : .15; // la basse compte surtout sur les temps forts
       for (let s = 0; s < S; s++) {
         const move = score[bi] - pen, stay = score[s] >= move; bk[s] = stay ? s : bi; let e = 0;
-        if (!quiet[i]) { const T = st[s].t; for (let k = 0; k < 12; k++) e += c.hi[k] * T[k]; e += bw * c.lo[st[s].r] + .04 * c.lo[(st[s].r + 7) % 12] + st[s].bias; }
+        if (!quiet[i]) { const T = st[s].t; for (let k = 0; k < 12; k++) e += c.hi[k] * T[k]; e += bw * Math.max(c.lo[st[s].r], IV * (st[s].maj ? c.lo[(st[s].r + 4) % 12] : 0)) + .04 * c.lo[(st[s].r + 7) % 12] + st[s].bias; }
         nx[s] = (stay ? score[s] : move) + e * .5;
       }
       score = nx; back.push(bk);
@@ -179,13 +205,14 @@ function GrilleDSP() {
       for (let k = i; k < Math.min(j, i + M); k++) { const g = k === i || (k - i) % 4 === 0 ? 2 : 1; w += g; ch[k].lo.forEach((v, p) => lo[p] += g * v); }
       let b = 0; lo.forEach((v, p) => { if (v > lo[b]) b = p; });
       const iv = (b - c.r + 12) % 12, slash = iv && [3, 4, 7].includes(iv) && QUAL[c.q].includes(iv) && lo[b] > 1.7 * lo[c.r] + .15 * w;
-      for (let k = i; k < j; k++) out[k] = quiet[k] ? null : slash ? { r: c.r, q: c.q, b } : { r: c.r, q: c.q };
+      const rel = slash && iv === 3; // 6m sur 1 à la basse : c'est l'accord de 1
+      for (let k = i; k < j; k++) out[k] = quiet[k] ? null : rel ? { r: b, q: '' } : slash ? { r: c.r, q: c.q, b } : { r: c.r, q: c.q };
       i = j;
     }
     return out;
   }
 
-  function downbeat(ch, beats, low, fps) { // ch : une case par demi-temps
+  function downbeat(ch, beats, low, fps, prev, sl) { // ch : une case par demi-temps
     const n = beats.length, m2 = (a, b) => a.map((v, i) => v + b[i]), B = beats.map((_, i) => ({ hi: m2(ch[2 * i].hi, ch[2 * i + 1].hi), lo: m2(ch[2 * i].lo, ch[2 * i + 1].lo) }));
     const cos = (a, b) => { let s = 0, u = 0, v = 0; for (let k = 0; k < 12; k++) { s += a[k] * b[k]; u += a[k] * a[k]; v += b[k] * b[k]; } return s / Math.sqrt(u * v || 1); };
     const nov = B.map((c, i) => { if (i < 1 || i >= n - 1) return 0; const p = B[Math.max(0, i - 2)], q = B[i + 1]; return (1 - cos(m2(p.hi, B[i - 1].hi), m2(c.hi, q.hi))) + .4 * (1 - cos(c.lo, B[i - 1].lo)); });
@@ -193,6 +220,10 @@ function GrilleDSP() {
     const mean = a => a.reduce((s, v) => s + v, 0) / (a.length || 1), mn = mean(nov) || 1, mh = mean(hit) || 1;
     const rate = m => { let b = { v: -9, p: 0 }; for (let p = 0; p < m; p++) { let s = 0, c = 0; for (let i = p; i < n; i += m) { s += nov[i] / mn + .2 * hit[i] / mh; c++; } s /= c || 1; if (s > b.v) b = { v: s, p }; } return b; };
     const four = rate(4), three = rate(3);
+    if (prev && prev.meter === 4) { // les accords longs commencent sur le premier temps
+      const c = [0, 0, 0, 0]; let tot = 0; for (let i = 1; i < sl.length;) { let j = i + 1; const a = sl[i], b = sl[i - 1]; if (!a || b && a.r === b.r && a.q[0] === b.q[0]) { i++; continue; } while (j < sl.length && sl[j] && sl[j].r === a.r) j++; const w = Math.min(8, j - i); if (i % 2 === 0) c[i / 2 % 4] += w; tot += w; i = j; }
+      const sc = [0, 1, 2, 3].map(p => { let s = 0, k = 0; for (let i = p; i < n; i += 4) { s += nov[i] / mn + .2 * hit[i] / mh; k++; } return s / k + DW * 4 * c[p] / (tot || 1); });
+      return { meter: 4, phase: sc.indexOf(Math.max(...sc)) }; }
     return three.v > four.v * 1.12 ? { meter: 3, phase: three.p } : { meter: 4, phase: four.p };
   }
 
@@ -200,13 +231,16 @@ function GrilleDSP() {
     let pk = 0; for (let i = 0; i < x.length; i += 7) pk = Math.max(pk, Math.abs(x[i]));
     if (!(pk > 1e-4)) throw new Error('silence');
     if (pk < .5 || pk > 1) { const y = new Float32Array(x.length); for (let i = 0; i < y.length; i++) y[i] = x[i] * .9 / pk; x = y; }
-    const dur = x.length / sr, o = onsets(x, sr, prog), bpm = tempo(o.env, o.fps), beats = track(o.env, o.fps, bpm);
+    const dur = x.length / sr, o = onsets(x, sr, prog), bpm = tempo(o.env, o.fps); let beats = track(o.env, o.fps, bpm);
     if (beats.length < 4) throw new Error('court');
+    beats = halve(beats, o);
     const times = beats.flatMap((b, i) => [b, (b + (beats[i + 1] ?? 2 * b - beats[i - 1])) / 2]);
-    const ch = chromas(x, sr, times, dur, prog); prog(.9);
-    const { meter, phase } = downbeat(ch, beats, o.low, o.fps);
+    const raw = chromas(x, sr, times, dur, prog); prog(.9);
+    let { meter, phase } = downbeat(raw, beats, o.low, o.fps), ch = repeat(raw, meter, phase);
     let key = findKey(ch), slots = decode(ch, key, meter, phase);
-    key = findKey(ch, slots, meter, phase); slots = decode(ch, key, meter, phase); prog(1);
+    key = findKey(ch, slots, meter, phase); slots = decode(ch, key, meter, phase); 
+    const again = downbeat(raw, beats, o.low, o.fps, { meter, phase }, slots); if (meter === 4 && again.phase !== phase) { phase = again.phase; ch = repeat(raw, meter, phase); slots = decode(ch, key, meter, phase); key = findKey(ch, slots, meter, phase); slots = decode(ch, key, meter, phase); }
+    prog(1);
     return { beats: beats.map(b => +b.toFixed(3)), slots, meter, phase, key };
   }
 
