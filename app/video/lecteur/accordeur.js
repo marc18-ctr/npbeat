@@ -100,9 +100,9 @@ const NpAccordeur = (() => {
     function lire() { if (!ana) return; const t = performance.now(); if (t - dernier > 55 && !ton) { dernier = t; ana.getFloatTimeDomainData(buf); montre(S.pousser(buf, ana.context.sampleRate, t / 1000)); } image = requestAnimationFrame(lire); }
     let demande = 0;
     async function demarrer() {
-      if (flux) return; d.avant(); taire(); const moi = ++demande; let f; const c = d.son(); c.resume?.();
-      try { f = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); } catch (x) { d.toast(x?.name === 'NotFoundError' ? 'Aucun micro trouvé.' : 'Micro indisponible ici. Ouvre NpBeat dans Chrome plutôt que dans l’application Claude, puis autorise le micro. « Entendre la note » marche sans micro.'); return; }
-      if (moi !== demande) { f.getTracks().forEach(t => t.stop()); return; } flux = f; src = c.createMediaStreamSource(f); ana = c.createAnalyser(); ana.fftSize = 16384; ana.smoothingTimeConstant = 0; buf = new Float32Array(16384); src.connect(ana); S = suivi(); f.getAudioTracks()[0].onended = arreter; d.actif(true); dessine(); lire();
+      if (flux) return; d.avant(); taire(); const moi = ++demande; let f; d.son();
+      try { f = await d.micro(); } catch (x) { d.toast(d.motMicro(x) + ' « Entendre la note » marche sans micro.'); return; }
+      if (moi !== demande) { f.getTracks().forEach(t => t.stop()); return; } flux = f; const c = d.son(); /* prise après le micro, qui peut changer la cadence sur iPhone */ src = c.createMediaStreamSource(f); ana = c.createAnalyser(); ana.fftSize = 16384; ana.smoothingTimeConstant = 0; buf = new Float32Array(16384); src.connect(ana); S = suivi(); f.getAudioTracks()[0].onended = arreter; d.actif(true); dessine(); lire();
     }
     function arreter() { demande++; taire(); if (!flux) return; cancelAnimationFrame(image); flux.getTracks().forEach(t => { t.onended = null; t.stop(); }); try { src.disconnect(); } catch {} flux = src = ana = null; delete R.dataset.etat; d.actif(false); dessine(); }
     function taire() { if (!ton) return; ton(); ton = null; const b = $('[data-ac=ref]'); if (b) { b.textContent = 'Entendre la note'; b.ariaPressed = false; } S.vider(); }

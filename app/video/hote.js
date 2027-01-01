@@ -22,7 +22,7 @@
     state();
   }
   const send = (m, tr) => ready && $('p').contentWindow.postMessage({ npbeat: 1, ...m }, location.origin, tr || []);
-  const state = () => send({ t: 'state', id, title: title || 'Vidéo YouTube', time: now(), paused: !playing, rate, dur, ad: false, live: dur > MAX, learning: !!learn, file: etat(), cover: learn ? learn.filled / learn.x.length : 0, heard: learn ? learn.filled * learn.v / SR : 0, cal: !!learn?.y, msg });
+  const state = () => send({ t: 'state', id, title: title || 'Vidéo YouTube', time: now(), paused: !playing, rate, dur, ad: false, live: dur > MAX, learning: !!learn, file: etat(), cover: learn ? learn.filled / learn.x.length : 0, heard: learn ? learn.filled * learn.v / SR : 0, cal: !!learn?.y, msg, vw: $('v').offsetWidth, vh: $('v').offsetHeight });
 
   function loadApi() {
     return api ??= new Promise((ok, ko) => { window.onYouTubeIframeAPIReady = ok; const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = () => { api = null; ko(); }; document.head.append(s); });
@@ -81,6 +81,14 @@
   // Passage le plus fort de l'écoute, pour s'y recaler
   function loud(L) { const S = SR / L.v, n = Math.floor(L.x.length / S); let b = 0, bi = 0; for (let t = 2; t < n - 7; t++) { let e = 0; for (let k = Math.round(t * S); k < (t + 5) * S; k += 37) e += Math.abs(L.x[k]); if (e > b) { b = e; bi = t; } } return bi; }
   function shift(L, d) { const k = Math.round(d * SR / L.v), n = L.x.length; if (!k) return; const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = L.x[i + k] || 0; L.x = o; }
+  /* Accords au fil de la musique : ce qui a été entendu part au panneau dès que son calcul d'avant est fini. Le début entier tant qu'il est court, puis les 45 dernières secondes, le début entier étant refait à chaque minute. */
+  const DEBUT = 6, FEN = 45;
+  function direct(L, k = 0) {
+    for (;;) { let j = L.suite; const trou = L.suite ? 43 : 172; while (j < L.seen.length && j - L.suite < trou && !L.seen[j]) j++; if (!L.seen[j]) break; L.suite = j + 1; }
+    if (F || L.part || L.y) return; const n = Math.min(L.suite * 256, L.x.length), s = n * L.v / SR; if (s < DEBUT || s < L.vu + L.pas) return;
+    const tout = s < 60 || s >= L.plein + 60, a = tout ? 0 : Math.max(0, n - Math.round(FEN * SR / L.v)), x = L.x.slice(a, n); if (tout) L.plein = s;
+    L.part = performance.now(); L.vu = s; send({ t: 'debut', id: L.id, title: L.title, dur: L.dur, v: L.v, de: a * L.v / SR, buf: x.buffer }, [x.buffer]);
+  }
   /* Écoute par le micro pendant que la vidéo joue, à vitesse normale ou à ×1,5 */
   const MICRO = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } };
   async function start(v = 1) {
@@ -89,7 +97,7 @@
     if (dur > MAX) return F?.marche ? suivant('plus de 15 minutes') : state();
     let stream; try { stream = F?.marche && micro ? micro : await navigator.mediaDevices.getUserMedia(MICRO); }
     catch { send({ t: 'pcmno' }); return; }
-    const ctx = new AudioContext(), n = Math.ceil(dur * SR / v), L = learn = { id, dur, x: new Float32Array(n), seen: new Uint8Array(Math.ceil(n / 256)), filled: 0, ctx, stream, title, v };
+    const ctx = new AudioContext(), n = Math.ceil(dur * SR / v), L = learn = { id, dur, x: new Float32Array(n), seen: new Uint8Array(Math.ceil(n / 256)), filled: 0, suite: 0, vu: 0, pas: 1, plein: 0, part: 0, ctx, stream, title, v };
     await ctx.resume();
     const src = ctx.createMediaStreamSource(stream), lp = ctx.createBiquadFilter(), proc = ctx.createScriptProcessor(4096, 1, 1), mute = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.value = 9500; mute.gain.value = 0; src.connect(lp); lp.connect(proc); proc.connect(mute); mute.connect(ctx.destination); L.proc = proc;
     try { L.lock = await navigator.wakeLock?.request('screen'); } catch {}
@@ -102,7 +110,7 @@
       if (L.y) { next += m; L.yn = next - z; if (L.yn >= N) done(); return; }
       L.pk = Math.max((L.pk || 0) * .97, pk); msg = L.filled > 5 * SR && L.pk < .004 ? 'Je n’entends presque rien. Monte le son et enlève les écouteurs.' : '';
       for (let k = Math.max(0, next) >> 8; k < Math.min(n, next + m) >> 8; k++) if (!L.seen[k]) { L.seen[k] = 1; L.filled = Math.min(n, L.filled + 256); }
-      next += m; if (L.filled > n * .985) finish();
+      next += m; if (L.filled > n * .985) finish(); else direct(L);
     };
     yt.setPlaybackRate(v); yt.unMute?.(); yt.setVolume?.(100); yt.seekTo(0, true); yt.playVideo();
     setTimeout(() => { if (learn === L && !playing && L.filled < SR) msg = 'Touche lecture sur la vidéo pour démarrer.'; }, 2500);
@@ -128,15 +136,18 @@
     if (F?.marche && ['learn', 'play', 'seek', 'rate'].includes(a)) return;
     if (a === 'share') { if (navigator.share) navigator.share({ title: x.t, url: x.l }).catch(() => {}); return; }
     if (!yt?.playVideo) return;
+    if (a === 'debutok') { const L = learn; if (L?.part) { L.pas = Math.min(12, Math.max(1, (performance.now() - L.part) / 1000 * 1.2 * L.v)); L.part = 0; if (x === 'tout') L.plein = -60; } return; }
     if (a === 'learn') start(x === 1.5 ? 1.5 : 1);
     else if (a === 'analyse') finish();
-    else if (learn) return;
+    else if (learn) { if (!learn.y && a === 'play') yt.playVideo(); else if (!learn.y && a === 'pause') yt.pauseVideo(); }
     else if (a === 'play') yt.playVideo();
     else if (a === 'pause') yt.pauseVideo();
     else if (a === 'seek' && Number.isFinite(x)) { est = Math.max(0, x); at = performance.now(); yt.seekTo(est, true); }
     else if (a === 'rate' && x >= .25 && x <= 2) yt.setPlaybackRate(x);
   });
   $('f').onsubmit = e => { e.preventDefault(); const t = $('u').value.trim(), g = t.split('#g=')[1]; if (g) return fromGrid(g); const v = ytId(t); v ? open(v) : $('msg').textContent = 'Ce lien n’est pas celui d’une vidéo YouTube.'; };
+  /* Posée dans l'application, la page y ramène d'un appui */
+  if (APPLI) { for (const a of document.querySelectorAll('.retour')) { a.href = APPLI + '?ouvrir=titres'; a.hidden = false; a.onclick = () => { if (id) a.href = APPLI + '?chant=yt-' + id; }; } document.querySelector('#bar .logo').hidden = true; }
   $('back').onclick = () => { pauseFile(); home(); }; $('sgo').onclick = () => ouvrirFile(F); $('snon').onclick = () => { F = null; garde(); $('suite').hidden = true; };
   /* Le lien contient la grille compressée ; on y lit l'identifiant de la vidéo, le panneau vérifie le reste */
   async function fromGrid(g) {

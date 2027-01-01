@@ -1,9 +1,9 @@
-# NpBeat Vidéo
+# NpBeat
 
-La vidéo YouTube et sa grille en degrés, ensemble, sur téléphone, tablette et ordinateur.
+Les accords en degrés de tes chants, sur téléphone, tablette et ordinateur.
 
-Page : https://marc18-ctr.github.io/npbeat/
+Application : https://marc18-ctr.github.io/npbeat/
 
-Application à installer : https://marc18-ctr.github.io/npbeat/app/
+La page vidéo YouTube s'ouvre depuis l'application, dans Titres.
 
 La vidéo est lue par le lecteur officiel de YouTube. Le micro sert uniquement à calculer les accords sur l'appareil, rien n'est enregistré ni envoyé.
