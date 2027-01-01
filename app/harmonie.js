@@ -12,6 +12,8 @@ const NpHarmonie = (() => {
   const tonA = (tons, k) => { let o = tons[0]; for (const t of tons) if (t.k <= k) o = t; return o; };
   /* Range les tons : triés, le premier à 0, pas deux fois le même de suite */
   const ranger = (tons, n) => { const L = tons.filter(t => t && t.k >= 0 && (n == null || t.k < n)).sort((a, b) => a.k - b.k), o = []; for (const t of L) { const p = o.at(-1); if (p && p.k === t.k) o.pop(); const d = o.at(-1); if (d && d.r === t.r && !!d.m === !!t.m) continue; o.push({ k: t.k | 0, r: mod(t.r), m: t.m ? 1 : 0 }); } if (o.length) o[0].k = 0; return o; };
+  /* Relatif majeur d'un ton mineur : mêmes notes, tonique un ton et demi plus haut */
+  const majeur = t => t.m ? { ...t, r: mod(t.r + 3), m: 0 } : t;
   const nomChangement = (a, b) => { const d = mod(b.r - a.r); if (!a.m && b.m && d === 9 || a.m && !b.m && d === 3) return 'relatif ' + (b.m ? 'mineur' : 'majeur') + ', mêmes notes'; if (d === 0) return b.m ? 'même tonique, en mineur' : 'même tonique, en majeur'; return { 1: 'un demi-ton plus haut', 2: 'un ton plus haut', 3: 'un ton et demi plus haut', 4: 'deux tons plus haut', 5: 'une quarte plus haut', 7: 'une quinte plus haut', 10: 'un ton plus bas', 11: 'un demi-ton plus bas' }[d] || d + ' demi-tons plus haut'; };
 
   /* Fonction de l'accord c dans le ton t, sachant l'accord d'avant et d'après.
@@ -39,6 +41,6 @@ const NpHarmonie = (() => {
       else if (a === 7 && G !== 'min' && b === (t.m ? 8 : 9)) o.push({ k, nom: 'rompue', de: '5', a: t.m ? '6♭' : '6m' }); else if (b === 7 && H !== 'min' && fin(z)) o.push({ k, nom: 'suspendue', de: DEG[a], a: '5' }); }
     return o;
   }
-  return { tonA, ranger, nomChangement, fonction, cadences, genre, DEG, Q, GAMME, mod };
+  return { tonA, ranger, majeur, nomChangement, fonction, cadences, genre, DEG, Q, GAMME, mod };
 })();
 if (typeof module !== 'undefined') module.exports = NpHarmonie;
